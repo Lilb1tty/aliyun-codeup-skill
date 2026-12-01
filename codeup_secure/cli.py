@@ -16,7 +16,7 @@ from .config import (ConfigStore, DEFAULT_URL, check_expiry, pin_executable,
                      verified_executable)
 from .credentials import Credentials
 from .errors import CodeupError
-from .ui import select_option
+from .ui import read_secret_windows, select_option
 
 
 def output(value: dict) -> None:
@@ -28,7 +28,10 @@ def secret_prompt(label: str = "Yunxiao PAT (hidden): ", allow_empty: bool = Fal
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", getpass.GetPassWarning)
-            token = getpass.getpass(label)
+            if sys.platform == "win32" and sys.stdin is sys.__stdin__ and sys.stdin.isatty():
+                token = read_secret_windows(label)
+            else:
+                token = getpass.getpass(label)
     except (getpass.GetPassWarning, EOFError):
         raise CodeupError("secure_input_unavailable", "Hidden terminal input unavailable. Run setup/auth in an interactive terminal; never paste PAT into chat or arguments.") from None
     if not token and allow_empty:
