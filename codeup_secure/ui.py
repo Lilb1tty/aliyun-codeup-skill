@@ -61,3 +61,58 @@ def select_option(prompt_text: str, choices: list[tuple[str, str]], selected: in
             render(redraw=True)
     finally:
         termios.tcsetattr(fd, termios.TCSADRAIN, old_terminal)
+
+
+def _clipboard_text() -> str:
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.WinDLL("user32")
+    kernel32 = ctypes.WinDLL("kernel32")
+    user32.GetClipboardData.argtypes = [wintypes.UINT]
+    user32.GetClipboardData.restype = wintypes.HANDLE
+    kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+    kernel32.GlobalLock.restype = wintypes.LPVOID
+    kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+    if not user32.OpenClipboard(None):
+        return ""
+    try:
+        handle = user32.GetClipboardData(13)  # CF_UNICODETEXT
+        pointer = kernel32.GlobalLock(handle) if handle else None
+        if not pointer:
+            return ""
+        try:
+            return ctypes.wstring_at(pointer)
+        finally:
+            kernel32.GlobalUnlock(handle)
+    finally:
+        user32.CloseClipboard()
+
+
+def read_secret_windows(prompt: str) -> str:
+    """getpass.win_getpass, plus Ctrl+V / Shift+Insert paste from the clipboard.
+
+    Raw getwch() input gets these keys as "\x16" and "\xe0R" instead of the
+    pasted text whenever the terminal does not paste by itself.
+    """
+    import msvcrt
+    for c in prompt:
+        msvcrt.putwch(c)
+    secret = ""
+    while True:
+        key = msvcrt.getwch()
+        if key in ("\r", "\n"):
+            break
+        if key == "\x03":
+            raise KeyboardInterrupt
+        if key in ("\x00", "\xe0"):
+            if msvcrt.getwch() == "R":  # (Shift+)Insert
+                secret += _clipboard_text().strip()
+        elif key == "\x16":  # Ctrl+V
+            secret += _clipboard_text().strip()
+        elif key == "\b":
+            secret = secret[:-1]
+        else:
+            secret += key
+    msvcrt.putwch("\r")
+    msvcrt.putwch("\n")
+    return secret

@@ -196,6 +196,13 @@ class ValidationTests(unittest.TestCase):
             with self.assertRaises(CodeupError):
                 cli.secret_prompt()
 
+    def test_windows_secret_paste(self):
+        from codeup_secure import ui
+        keys = iter(["a", "\x16", "\xe0", "R", "\b", "\x00", "H", "z", "\r"])
+        fake = Mock(getwch=lambda: next(keys))
+        with patch.dict(sys.modules, {"msvcrt": fake}), patch.object(ui, "_clipboard_text", side_effect=[" PAT1\r\n", "PAT2"]):
+            self.assertEqual(ui.read_secret_windows("PAT: "), "aPAT1PATz")
+
     def test_no_automatic_keyring_install(self):
         with patch("keyring.get_keyring", return_value=Mock(priority=1)):
             with self.assertRaises(CodeupError):
@@ -411,7 +418,7 @@ class CliTests(unittest.TestCase):
         original = self.store.read()["profiles"]["one"]
         args = cli.parser().parse_args(["setup", "--edition", "central", "--name", "one"])
         pin = {"path": str(Path(self.temp.name) / "aliyun"), "sha256": "0" * 64}
-        with patch.object(cli, "select_option", side_effect=["yes", "en"]), patch.object(cli, "choose_executable", return_value=pin), patch.object(cli, "pin_executable", return_value=pin), patch.object(cli, "Credentials", return_value=self.memory), patch.object(cli.getpass, "getpass", return_value=""), patch("builtins.input", return_value=""), patch.object(runner, "validate_token") as validation, contextlib.redirect_stdout(io.StringIO()):
+        with patch.object(cli, "select_option", side_effect=["yes", "en"]), patch.object(cli, "choose_executable", return_value=pin), patch.object(cli, "pin_executable", return_value=pin), patch.object(cli, "Credentials", return_value=self.memory), patch.object(cli.getpass, "getpass", return_value=""), patch.object(cli, "read_secret_windows", return_value=""), patch("builtins.input", return_value=""), patch.object(runner, "validate_token") as validation, contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(cli.setup(args, self.store), 0)
         self.assertEqual(self.store.read()["profiles"]["one"], original)
         self.assertEqual(list(self.memory.values.values()), [TOKEN])
@@ -461,7 +468,7 @@ class CliTests(unittest.TestCase):
     def test_blank_pat_without_stored_credential_is_rejected(self):
         args = cli.parser().parse_args(["setup", "--edition", "region", "--base-url", REGION["base_url"]])
         pin = {"path": "unused", "sha256": "0" * 64}
-        with patch.object(cli, "select_option", return_value="en"), patch.object(cli, "choose_executable", return_value=pin), patch.object(cli, "Credentials", return_value=self.memory), patch.object(cli.getpass, "getpass", return_value=""), patch.object(runner, "validate_token") as validation:
+        with patch.object(cli, "select_option", return_value="en"), patch.object(cli, "choose_executable", return_value=pin), patch.object(cli, "Credentials", return_value=self.memory), patch.object(cli.getpass, "getpass", return_value=""), patch.object(cli, "read_secret_windows", return_value=""), patch.object(runner, "validate_token") as validation:
             with self.assertRaises(CodeupError):
                 cli.setup(args, self.store)
         validation.assert_not_called()
